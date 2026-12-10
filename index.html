@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flood EWS : Monitoring Banjir Berbasis IoT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 3C11 10 7 14.5 7 19a9 9 0 0 0 18 0c0-4.5-4-9-9-16z" fill="currentColor"/></svg>
+    <div><div class="brand-title">Flood EWS</div><div class="brand-sub">Monitoring &amp; Peringatan Dini Banjir</div></div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="monitor" class="active">Monitoring</button>
+    <button data-tab="ai">Prediksi AI</button>
+    <button data-tab="history">Riwayat</button>
+    <button data-tab="alerts">Peringatan <span class="pill" id="alertCount" hidden>0</span></button>
+    <button data-tab="settings">Perangkat &amp; Pengaturan</button>
+  </nav>
+  <div class="top-actions">
+    <select id="deviceSelect" aria-label="Pilih perangkat"></select>
+    <button class="admin-btn" id="adminBtn">Masuk admin</button>
+    <button class="icon-btn" id="themeBtn" title="Mode terang/gelap" aria-label="Mode terang/gelap">☾</button>
+  </div>
+</header>
+
+<div id="sourceBanner" class="banner"></div>
+
+<main>
+<!-- ================= MONITORING ================= -->
+<section id="tab-monitor" class="tab active">
+  <div class="cards">
+    <div class="card kpi"><div class="kpi-label">Ketinggian air</div><div class="kpi-value"><span id="kLevel">-</span><small> cm</small></div><div class="kpi-sub" id="kLevelSub">-</div></div>
+    <div class="card kpi"><div class="kpi-label">Laju kenaikan</div><div class="kpi-value"><span id="kRate">-</span><small> cm/menit</small></div><div class="kpi-sub" id="kRateSub">regresi 60 detik terakhir</div></div>
+    <div class="card kpi status-card" id="statusCard"><div class="kpi-label">Status risiko</div><div class="kpi-value" id="kStatus">-</div><div class="kpi-sub" id="kStatusSub">-</div></div>
+    <div class="card kpi"><div class="kpi-label">Estimasi ke Bahaya</div><div class="kpi-value"><span id="kEta">-</span></div><div class="kpi-sub" id="kEtaSub">berdasarkan laju saat ini</div></div>
+    <div class="card kpi"><div class="kpi-label">Koneksi perangkat</div><div class="kpi-value small" id="kConn">-</div><div class="kpi-sub" id="kConnSub">-</div></div>
+    <div class="card kpi"><div class="kpi-label">Pembaruan terakhir</div><div class="kpi-value small" id="kUpdated">-</div><div class="kpi-sub" id="kUpdatedSub">-</div></div>
+  </div>
+
+  <div class="grid-main">
+    <div class="side">
+    <div class="card chart-card">
+      <div class="card-head"><h3>Grafik ketinggian air</h3>
+        <div class="seg" id="rangeSeg"><button data-min="5">5 m</button><button data-min="15" class="active">15 m</button><button data-min="60">1 j</button><button data-min="360">6 j</button></div>
+      </div>
+      <div class="chart-box"><canvas id="levelChart"></canvas></div>
+      <div class="card-head mt"><h3>Grafik laju kenaikan air</h3><span class="muted small">cm/menit</span></div>
+      <div class="chart-box short"><canvas id="rateChart"></canvas></div>
+    </div>
+      <div class="card">
+        <div class="card-head"><h3>Peringatan terbaru</h3><button class="link" data-goto="alerts">Lihat semua</button></div>
+        <ul class="alert-list compact" id="recentAlerts"><li class="muted">Belum ada peringatan.</li></ul>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <div class="card-head"><h3>Visualisasi permukaan air</h3></div>
+        <div class="tank-wrap"><svg id="tank" viewBox="0 0 280 300" role="img" aria-label="Visualisasi ketinggian air di wadah"></svg></div>
+        <div class="calc" id="calcBox">-</div>
+      </div>
+
+      <div class="card" id="simCard" hidden>
+        <div class="card-head"><h3>Kontrol simulasi</h3><span class="tag sim">SIMULASI</span></div>
+        <div class="lock-note" id="simLock" hidden>Masuk sebagai admin untuk menjalankan simulasi.</div>
+        <p class="muted small">Node virtual berjalan di browser admin ini, meniru ESP32 DevKit V1 + HC-SR04 (noise, timeout, dan pantulan palsu sesekali), lalu menulis ke Firebase seperti ESP32. Simulasi berhenti bila halaman ini ditutup.</p>
+        <div class="sim-row">
+          <button class="btn" id="simToggle">Mulai</button>
+          <span class="muted small" id="simInfo">-</span>
+        </div>
+        <div class="sim-btns">
+          <button class="btn btn-down" data-delta="-5">▼ Turunkan 5 cm</button>
+          <button class="btn btn-up" data-delta="5">▲ Naikkan 5 cm</button>
+        </div>
+        <label class="field">Target ketinggian: <b id="targetVal">-</b> cm
+          <input type="range" id="targetRange" min="0" max="40" step="0.5">
+        </label>
+        <label class="field">Kecepatan perubahan air
+          <select id="speedSel"><option value="2">Pelan : 2 cm/menit</option><option value="6">Sedang : 6 cm/menit</option><option value="12">Cepat : 12 cm/menit</option><option value="25">Sangat cepat : 25 cm/menit</option></select>
+        </label>
+        <div class="sim-btns three">
+          <button class="btn ghost" data-scn="banjir">Skenario banjir</button>
+          <button class="btn ghost" data-scn="surut">Surut</button>
+          <button class="btn ghost" data-scn="normal">Kembali normal</button>
+        </div>
+        <label class="check"><input type="checkbox" id="glitchChk" checked> Sertakan gangguan sensor (timeout/spike)</label>
+        <button class="btn ghost danger small-btn" id="simReset">Hapus data simulasi &amp; mulai ulang</button>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ================= PREDIKSI AI ================= -->
+<section id="tab-ai" class="tab">
+  <div class="cards ai-cards" id="aiPredCards"></div>
+  <div class="grid-main">
+    <div class="side">
+      <div class="card">
+        <div class="card-head"><h3>Prediksi ketinggian air 30 menit ke depan</h3><span class="muted small" id="aiModelLabel">-</span></div>
+        <div class="chart-box"><canvas id="aiChart"></canvas></div>
+        <p class="muted small" style="margin:8px 0 0">Garis putus-putus = prediksi; area = selang ±95 % dari error model. Prediksi diperbarui tiap 10 detik.</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Perbandingan aktual vs prediksi</h3>
+          <div class="seg" id="aiHorizonSeg"><button data-h="5" class="active">5 mnt</button><button data-h="10">10 mnt</button><button data-h="15">15 mnt</button><button data-h="30">30 mnt</button></div>
+        </div>
+        <div class="chart-box short"><canvas id="aiCmpChart"></canvas></div>
+        <p class="muted small" id="aiLiveMae" style="margin:8px 0 0">-</p>
+      </div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <div class="card-head"><h3>Model AI</h3><span class="tag ok">berjalan di browser</span></div>
+        <dl class="kv" id="aiModelInfo"></dl>
+        <div class="table-wrap" style="margin-top:12px;max-height:none">
+          <table class="data ai-table"><thead><tr><th>Model (MAE, cm)</th><th>5 m</th><th>10 m</th><th>15 m</th><th>30 m</th></tr></thead><tbody id="aiMetrics"></tbody></table>
+        </div>
+        <p class="muted small" id="aiNote"></p>
+        <div class="row-btns" style="flex-wrap:wrap">
+          <button class="btn" id="aiTrain">Latih ulang model</button>
+          <button class="btn ghost" id="aiBackfill" hidden>Isi data historis simulasi (8 jam)</button>
+        </div>
+        <div class="muted small" id="aiMsg" style="margin-top:6px"></div>
+        <div class="progress" id="aiProg" hidden><div></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Deteksi anomali sensor</h3><span class="muted small">1 jam terakhir</span></div>
+        <div id="aiAnom" class="small">-</div>
+        <ul class="alert-list compact" id="aiAnomList"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= RIWAYAT ================= -->
+<section id="tab-history" class="tab">
+  <div class="card">
+    <div class="card-head"><h3>Data historis</h3><span class="muted small" id="histTotal"></span></div>
+    <form class="filters" id="histForm">
+      <label>Dari (WIB)<input type="datetime-local" name="start" step="1"></label>
+      <label>Sampai (WIB)<input type="datetime-local" name="end" step="1"></label>
+      <label>Status<select name="status"><option value="">Semua</option><option value="NORMAL">Normal</option><option value="WASPADA">Waspada</option><option value="SIAGA">Siaga</option><option value="BAHAYA">Bahaya</option></select></label>
+      <button class="btn" type="submit">Terapkan</button>
+      <button class="btn ghost" type="button" id="histReset">Reset</button>
+      <button class="btn ghost" type="button" id="csvBtn">Export CSV</button>
+    </form>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Waktu (WIB)</th><th>Sumber</th><th>Jarak (cm)</th><th>Tinggi mentah (cm)</th><th>Tinggi terfilter (cm)</th><th>Laju (cm/mnt)</th><th>Status</th><th>Validitas</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
+    <div class="pager"><button class="btn ghost" id="prevPage">‹ Sebelumnya</button><span id="pageInfo" class="muted small"></span><button class="btn ghost" id="nextPage">Berikutnya ›</button></div>
+  </div>
+</section>
+
+<!-- ================= PERINGATAN ================= -->
+<section id="tab-alerts" class="tab">
+  <div class="card">
+    <div class="card-head"><h3>Riwayat peringatan</h3><div><button class="btn ghost" id="ackBtn">Tandai sudah dibaca</button> <button class="btn ghost" id="notifPermBtn">Aktifkan notifikasi browser</button></div></div>
+    <ul class="alert-list" id="alertList"><li class="muted">Belum ada peringatan.</li></ul>
+  </div>
+</section>
+
+<!-- ================= PENGATURAN ================= -->
+<section id="tab-settings" class="tab">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head"><h3>Status perangkat</h3></div>
+      <div class="lock-note" id="setLock">Semua orang dapat melihat dashboard. Mengubah pengaturan hanya bisa dilakukan setelah masuk sebagai admin.</div>
+      <dl class="kv" id="devInfo"></dl>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Notifikasi Telegram</h3><span class="tag" id="tgState">-</span></div>
+      <p class="muted small">Pada perangkat fisik, pesan Telegram dikirim langsung oleh ESP32 (token dan chat ID ditulis di <code>secrets.h</code>). Sakelar di bawah menyalakan atau mematikan pengiriman untuk perangkat yang dipilih.</p>
+      <label class="check"><input type="checkbox" id="tgEnabled"> Kirim peringatan otomatis ke Telegram</label>
+      <div class="card-head mt"><h3 style="font-size:13.5px">Telegram untuk node simulasi</h3></div>
+      <p class="muted small">Node simulasi berjalan di browser admin, jadi token disimpan hanya di browser ini (tidak diunggah ke Firebase). Token didapat dari <b>@BotFather</b>; chat ID terlihat di <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> setelah Anda mengirim pesan ke bot.</p>
+      <form id="tgForm" class="form-grid">
+        <label class="wide">Bot token<input name="token" type="password" autocomplete="off" placeholder="123456:ABC..."></label>
+        <label class="wide">Chat ID<input name="chat" placeholder="mis. 123456789"></label>
+        <div class="wide row-btns"><button class="btn" type="submit">Simpan di browser ini</button><button class="btn ghost" type="button" id="tgTest">Kirim pesan tes</button></div>
+      </form>
+      <div class="muted small" id="tgMsg"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Threshold risiko</h3></div>
+      <form id="thForm" class="form-grid">
+        <label><span><span class="dot" style="background:#eab308"></span>Waspada ≥ (cm)</span><input name="th_waspada" type="number" step="0.1"></label>
+        <label><span><span class="dot" style="background:#f97316"></span>Siaga ≥ (cm)</span><input name="th_siaga" type="number" step="0.1"></label>
+        <label><span><span class="dot" style="background:#dc2626"></span>Bahaya ≥ (cm)</span><input name="th_bahaya" type="number" step="0.1"></label>
+        <label>Hysteresis turun (cm)<input name="hysteresis_cm" type="number" step="0.1"></label>
+        <label>Konfirmasi naik (sampel)<input name="confirm_up" type="number" min="1"></label>
+        <label>Konfirmasi turun (sampel)<input name="confirm_down" type="number" min="1"></label>
+        <label>Laju → min. Waspada (cm/mnt)<input name="rate_waspada" type="number" step="0.1"></label>
+        <label>Laju → naik 1 tingkat (cm/mnt)<input name="rate_siaga" type="number" step="0.1"></label>
+        <label>ETA kritis → Siaga (menit)<input name="eta_critical_min" type="number" step="0.5"></label>
+        <div class="wide row-btns"><button class="btn" type="submit">Simpan threshold</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Kalibrasi &amp; pengiriman data</h3></div>
+      <p class="muted small">h = a·(D0 - d) + b. D0 = jarak sensor ke dasar wadah (titik nol air). ESP32 membaca pengaturan baru paling lambat 30 detik setelah disimpan.</p>
+      <form id="calForm" class="form-grid">
+        <label>D0 sensor→dasar (cm)<input name="d0_cm" type="number" step="0.01"></label>
+        <label>Faktor skala a<input name="a" type="number" step="0.001"></label>
+        <label>Offset b (cm)<input name="b" type="number" step="0.01"></label>
+        <label>Tinggi wadah maks. (cm)<input name="h_max_cm" type="number" step="0.5"></label>
+        <label>Interval kirim (detik)<input name="interval_s" type="number" step="0.5" min="0.5"></label>
+        <label>Jendela moving average<input name="filter_window" type="number" min="1"></label>
+        <div class="wide row-btns"><button class="btn" type="submit">Simpan</button></div>
+      </form>
+      <div class="cal-actions">
+        <button class="btn ghost" id="calZero">Kalibrasi nol (wadah kosong)</button>
+        <span class="inline"><input id="refLevel" type="number" step="0.1" placeholder="Tinggi ukur penggaris (cm)"><button class="btn ghost" id="calRef">Kalibrasi referensi</button></span>
+      </div>
+      <div class="muted small" id="calMsg"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="modal" id="loginModal" hidden>
+  <div class="card">
+    <div class="card-head"><h3>Masuk admin</h3><button class="link" id="loginClose" type="button">Tutup</button></div>
+    <form id="loginForm">
+      <label>Email<input name="email" type="email" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn" type="submit">Masuk</button>
+      <div class="muted small" id="loginMsg"></div>
+    </form>
+  </div>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/firebase.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
